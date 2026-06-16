@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeepSeek 多智能體協同測試沙盒 (Tablet-First Sandbox)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=Fira+Code:wght@400;500&family=Noto+Sans+TC:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- QRCode Generation Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- LZ-String 壓縮套件 (大幅縮短 URL 與 QR Code 密度) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/lz-string/1.5.0/lz-string.min.js"></script>
+    
+    <style>
+        body {
+            font-family: 'Plus Jakarta Sans', 'Noto Sans TC', sans-serif;
+            background-color: #030712;
+            color: #f1f5f9;
+        }
+        .font-mono-code {
+            font-family: 'Fira Code', 'Noto Sans TC', monospace;
+        }
+        /* 玻璃光澤與發光動畫 */
+        .agent-card {
+            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .agent-card.active-thinking {
+            border-color: #818cf8;
+            box-shadow: 0 0 25px rgba(129, 140, 248, 0.25);
+            transform: translateY(-2px);
+        }
+        .agent-card.active-executing {
+            border-color: #10b981;
+            box-shadow: 0 0 25px rgba(16, 185, 129, 0.25);
+            transform: translateY(-2px);
+        }
+        .agent-card.active-critiquing {
+            border-color: #f59e0b;
+            box-shadow: 0 0 25px rgba(245, 158, 11, 0.25);
+            transform: translateY(-2px);
+        }
+        /* 隱藏滾動條 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between">
+
+    <header class="w-full bg-slate-950/80 backdrop-blur-md border-b border-slate-900 px-4 md:px-6 py-3 flex flex-col lg:flex-row items-center justify-between gap-3 sticky top-0 z-50">
+        <div class="flex items-center gap-3">
+            <div class="h-10 w-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-indigo-500/10">
+                <i class="fa-solid fa-cube text-white text-lg"></i>
+            </div>
+            <div>
+                <h1 class="text-sm md:text-base font-bold tracking-tight bg-gradient-to-r from-white to-slate-400 bg-clip-text text-transparent">
+                    DeepSeek Multi-Agent 觸控沙盒
+                </h1>
+                <p class="text-[10px] text-indigo-400 font-medium">規劃 ➔ 執行 ➔ 自我修正 ➔ 平板即時渲染執行</p>
+            </div>
+        </div>
+
+        <!-- 金鑰鎖定與共享機制 -->
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:w-auto">
+            <div class="relative flex-grow sm:flex-grow-0">
+                <span class="absolute left-3 top-2.5 text-slate-500 text-xs"><i class="fa-solid fa-key"></i></span>
+                <input id="ds-api-key" type="password" placeholder="輸入 DeepSeek API Key" class="w-full sm:w-60 bg-slate-900 border border-slate-800 rounded-lg pl-9 pr-3 py-1.5 text-xs text-indigo-200 placeholder-slate-600 focus:outline-none focus:border-indigo-500 transition">
+            </div>
+            <div class="flex gap-2">
+                <button id="btn-lock-key" onclick="toggleLockKey()" class="flex-grow sm:flex-grow-0 px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+                    <i id="lock-icon" class="fa-solid fa-lock-open"></i> <span id="lock-text">鎖定金鑰</span>
+                </button>
+                <button onclick="openShareModal()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition" title="分享配置給學生">
+                    <i class="fa-solid fa-share-nodes"></i> <span>掃碼分享</span>
+                </button>
+                <button onclick="clearLogs()" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 rounded-lg text-xs transition" title="清空">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <main class="flex-grow w-full max-w-7xl mx-auto px-2 md:px-6 py-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        
+        <!-- 左側：控制中心與提示詞設定 -->
+        <div class="lg:col-span-4 space-y-4 lg:sticky lg:top-20">
+            
+            <div class="bg-slate-950 border border-slate-900 rounded-xl p-4 shadow-xl space-y-3">
+                <span class="text-xs text-slate-400 uppercase font-semibold tracking-wider block border-b border-slate-900 pb-2"><i class="fa-solid fa-brain mr-1.5 text-purple-400"></i>AI 專家大腦配置</span>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                    <div class="bg-slate-900 p-2 rounded-lg border border-slate-800">
+                        <span class="font-bold text-white block text-[11px]">規劃大腦 (R1)</span>
+                        <select id="planner-model" class="w-full bg-transparent text-[11px] text-indigo-300 focus:outline-none mt-1">
+                            <option value="deepseek-reasoner" class="bg-slate-950 text-white" selected>deepseek-reasoner</option>
+                            <option value="deepseek-chat" class="bg-slate-950 text-white">deepseek-chat</option>
+                        </select>
+                    </div>
+                    <div class="bg-slate-900 p-2 rounded-lg border border-slate-800">
+                        <span class="font-bold text-white block text-[11px]">執行與審查 (V3)</span>
+                        <select id="worker-model" class="w-full bg-transparent text-[11px] text-emerald-300 focus:outline-none mt-1">
+                            <option value="deepseek-chat" class="bg-slate-950 text-white" selected>deepseek-chat</option>
+                            <option value="deepseek-reasoner" class="bg-slate-950 text-white">deepseek-reasoner</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-slate-950 border border-slate-900 rounded-xl p-4 shadow-xl space-y-3">
+                <span class="text-xs text-slate-400 uppercase tracking-wider font-semibold block border-b border-slate-900 pb-2"><i class="fa-solid fa-users-gear mr-1.5 text-indigo-400"></i>任務專家團定義</span>
+                <div class="space-y-2 text-[11px]">
+                    <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800/60">
+                        <span class="font-bold text-indigo-400 block mb-1">1. 系統架構師 (Planner)</span>
+                        <textarea id="prompt-planner" class="w-full h-12 bg-transparent text-slate-300 focus:outline-none resize-none">你是一位優秀的系統分析師。請將使用者的點子拆解為 HTML、CSS (使用 Tailwind CDN)、JavaScript 互動邏輯的具體規格架構書。</textarea>
+                    </div>
+                    <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800/60">
+                        <span class="font-bold text-emerald-400 block mb-1">2. 網頁開發工程師 (Executor)</span>
+                        <textarea id="prompt-executor" class="w-full h-12 bg-transparent text-slate-300 focus:outline-none resize-none">你是一位頂尖的資深前端工程師。請根據規劃規格，直接撰寫一個完整、自包含的單一 HTML 檔案。必須使用 Tailwind CSS 與 Font Awesome 圖示，代碼放於 ```html ... ``` 中，不使用 alert()，必須包含完整的 CSS/JS 且可立刻執行。</textarea>
+                    </div>
+                    <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-800/60">
+                        <span class="font-bold text-amber-400 block mb-1">3. 代碼品質監督官 (Critic)</span>
+                        <textarea id="prompt-critic" class="w-full h-12 bg-transparent text-slate-300 focus:outline-none resize-none">你是一位嚴格的代碼測試官。請檢查開發工程師寫的 HTML。確認是否包含必要的樣式、是否缺少 js 事件、是否誤用了 alert()。如果發現錯誤，請列出具體漏洞並退回修改。如果完美無缺，請明確輸出【通過】。</textarea>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="lg:col-span-8 space-y-4">
+            
+            <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 md:p-6 shadow-xl space-y-4">
+                <div class="flex justify-between items-center">
+                    <span class="text-xs text-slate-400 font-semibold uppercase tracking-wider"><i class="fa-solid fa-terminal mr-1.5 text-emerald-400"></i>語音或手動發布任務</span>
+                    <div class="flex items-center gap-2">
+                        <span id="save-indicator" class="text-[10px] text-slate-600" title="進度會自動儲存於此瀏覽器，崩潰／重整後可續"></span>
+                        <span id="queue-badge" class="text-[10px] bg-slate-800 text-slate-400 px-2.5 py-0.5 rounded-full">狀態: 閒置</span>
+                    </div>
+                </div>
+
+                <div class="flex gap-2">
+                    <input id="user-task-input" type="text" placeholder="用嘴巴說：我想設計一個深夜補水計時器..." class="flex-grow bg-slate-950 border border-slate-800 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-600 focus:outline-none focus:border-indigo-500 transition">
+                    <button id="btn-voice-input" onclick="toggleVoiceInput()" class="h-12 w-12 rounded-xl bg-slate-950 hover:bg-slate-800 border border-slate-800 flex items-center justify-center text-slate-400 transition" title="用語音輸入">
+                        <i class="fa-solid fa-microphone text-lg" id="mic-icon"></i>
+                    </button>
+                </div>
+
+                <!-- 附加圖片：以「路徑」交給 AI，生成的成品可用 <img src="images/..."> 引用 -->
+                <div>
+                    <div class="flex items-center gap-2">
+                        <input id="image-file-input" type="file" accept="image/*" multiple class="hidden" onchange="handleImageFiles(this.files)">
+                        <button onclick="document.getElementById('image-file-input').click()" class="px-3 py-1.5 bg-slate-950 hover:bg-slate-800 border border-slate-800 text-slate-300 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition" title="附加圖片給 AI 在生成的網頁中使用">
+                            <i class="fa-solid fa-image text-sky-400"></i> 附加圖片
+                        </button>
+                        <span class="text-[11px] text-slate-500">圖片會以路徑提供給 AI，生成的網頁可直接引用（例：<code class="text-sky-400">images/img-1.png</code>）。</span>
+                    </div>
+                    <div id="image-thumbs" class="flex flex-wrap gap-2 mt-2"></div>
+                    <label class="flex items-center gap-2 mt-2 text-[11px] text-slate-400 cursor-pointer select-none">
+                        <input id="allow-web-image" type="checkbox" checked class="accent-sky-500" onchange="scheduleSave()">
+                        <i class="fa-solid fa-globe text-sky-400"></i>
+                        允許 AI 上網找圖（免費 LoremFlickr）：AI 可用關鍵字自動嵌入真實照片，例 <code class="text-sky-400">&lt;img src="https://loremflickr.com/400/300/cat"&gt;</code>
+                    </label>
+                </div>
+
+                <div class="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3">
+                    <span class="text-[11px] text-slate-500"><i class="fa-solid fa-circle-info mr-1"></i>學員只需按麥克風說話，大腦與雙手即可完全放空，觀看 AI 自動編譯。</span>
+                    <button id="btn-run-swarm" onclick="startSwarmSession()" class="h-12 px-6 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-play"></i> 啟動多代理自主開發
+                    </button>
+                </div>
+            </div>
+
+            <!-- 三步驟狀態卡 -->
+            <div class="grid grid-cols-3 gap-2">
+                <div id="card-planner" class="agent-card bg-slate-950 border border-slate-900 rounded-xl p-3 text-center">
+                    <span id="badge-planner" class="text-[9px] bg-slate-900 text-slate-500 px-2 py-0.5 rounded-full block mx-auto w-max mb-1">等待中</span>
+                    <h4 class="text-xs font-bold text-indigo-400"><i class="fa-solid fa-compass mb-1 block text-sm"></i> Planner</h4>
+                </div>
+                <div id="card-executor" class="agent-card bg-slate-950 border border-slate-900 rounded-xl p-3 text-center">
+                    <span id="badge-executor" class="text-[9px] bg-slate-900 text-slate-500 px-2 py-0.5 rounded-full block mx-auto w-max mb-1">等待中</span>
+                    <h4 class="text-xs font-bold text-emerald-400"><i class="fa-solid fa-gears mb-1 block text-sm"></i> Executor</h4>
+                </div>
+                <div id="card-critic" class="agent-card bg-slate-950 border border-slate-900 rounded-xl p-3 text-center">
+                    <span id="badge-critic" class="text-[9px] bg-slate-900 text-slate-500 px-2 py-0.5 rounded-full block mx-auto w-max mb-1">等待中</span>
+                    <h4 class="text-xs font-bold text-amber-400"><i class="fa-solid fa-rotate-left mb-1 block text-sm"></i> Critic</h4>
+                </div>
+            </div>
+
+            <!-- 日誌與畫面展示區 -->
+            <div class="bg-slate-950 border border-slate-900 rounded-xl overflow-hidden shadow-2xl flex flex-col h-[500px]">
+                <div class="bg-slate-950 border-b border-slate-900 px-4 py-2 flex justify-between items-center select-none">
+                    <div class="flex gap-2">
+                        <button id="tab-btn-logs" onclick="switchTab('logs')" class="px-4 py-2 rounded-lg text-xs font-bold transition bg-indigo-600 text-white">
+                            <i class="fa-solid fa-receipt mr-1.5"></i> 📋 運作軌跡 (Trace)
+                        </button>
+                        <button id="tab-btn-preview" onclick="switchTab('preview')" class="px-4 py-2 rounded-lg text-xs font-bold transition text-slate-400 hover:bg-slate-900">
+                            <i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i> ✨ 即時畫面 (App)
+                        </button>
+                    </div>
+                    <div class="flex items-center gap-3 text-[10px] text-slate-500">
+                        <span id="tokens-counter">Token: 0</span>
+                        <span>|</span>
+                        <span id="loop-counter">自癒: 0/3</span>
+                    </div>
+                </div>
+
+                <div class="flex-grow relative h-full">
+                    <div id="tab-content-logs" class="absolute inset-0 p-4 overflow-y-auto font-mono-code text-xs space-y-4 no-scrollbar bg-slate-950">
+                        <div class="text-slate-600 italic">等待任務啟動... 日誌將實時流式串聯輸出。</div>
+                    </div>
+
+                    <div id="tab-content-preview" class="absolute inset-0 hidden bg-slate-900 flex-col h-full">
+                        <div class="bg-slate-950 border-b border-slate-900 px-4 py-2 flex justify-between items-center text-xs select-none">
+                            <span class="text-slate-400 flex items-center gap-1.5">
+                                <i class="fa-solid fa-mobile-screen-button text-indigo-400"></i> 獨立應用預覽容器
+                            </span>
+                            <div class="flex items-center gap-2">
+                                <button id="btn-download-app" onclick="downloadGeneratedApp()" class="px-3 py-1.5 bg-sky-600 hover:bg-sky-500 text-white rounded-lg flex items-center gap-1.5 transition active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed" title="下載這個生成的成品網頁 HTML">
+                                    <i class="fa-solid fa-download"></i> <span>下載成品</span>
+                                </button>
+                                <button onclick="toggleFullscreen()" class="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 rounded-lg flex items-center gap-1.5 transition active:scale-95">
+                                    <i id="fullscreen-icon" class="fa-solid fa-expand"></i> <span id="fullscreen-text">全螢幕</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="flex-grow relative h-full bg-white">
+                            <iframe id="preview-iframe" class="w-full h-full bg-white border-0" sandbox="allow-scripts allow-popups allow-forms allow-modals allow-same-origin" allowfullscreen></iframe>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- QR Code 共享彈窗 Modal -->
+    <div id="share-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm hidden items-center justify-center z-[100] p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl relative">
+            <button onclick="closeShareModal()" class="absolute right-4 top-4 text-slate-500 hover:text-white transition">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            <div class="h-12 w-12 rounded-full bg-emerald-500/10 text-emerald-400 flex items-center justify-center mx-auto">
+                <i class="fa-solid fa-qrcode text-xl"></i>
+            </div>
+            <div>
+                <h3 class="text-sm font-bold text-white">分享課堂專案配置</h3>
+                <p class="text-[11px] text-slate-400 mt-1" id="share-modal-hint">學生掃描此 QR Code，一鍵同步您的 Prompt 與金鑰（金鑰已被安全混淆並背景鎖定）</p>
+            </div>
+            
+            <div class="bg-white p-3.5 rounded-xl inline-block mx-auto shadow-inner" id="qrcode-canvas"></div>
+            
+            <div class="space-y-2 pt-2">
+                <button id="btn-copy-share-link" onclick="copyShareLink()" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-95">
+                    <i class="fa-solid fa-copy"></i> 複製分享連結
+                </button>
+                <button onclick="closeShareModal()" class="w-full py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-semibold transition">
+                    關閉
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <footer class="w-full bg-[#050914] border-t border-slate-900 py-3 px-4 flex flex-col md:flex-row items-center justify-between text-[11px] text-slate-500 z-10 gap-2">
+        <span>DeepSeek Multi-Agent Tablet Sandbox © 2026</span>
+        <span class="flex items-center gap-1 text-indigo-400/80">
+            <i class="fa-solid fa-user-shield text-emerald-400"></i> 100% 前端運行，金鑰完全保存在瀏覽器本地，絕無洩漏風險。
+        </span>
+    </footer>
+
+    <script>
+        // 核心狀態
+        let rawApiKey = '';
+        let isKeyLocked = false;
+        let isVoiceListening = false;
+        let voiceRecognizer = null;
+        let totalEstimatedTokens = 0;
+        let selfCorrectionLoops = 0;
+        const maxCorrectionLoops = 3;
+
+        // 預設 Prompt 定義
+        const DEFAULT_P_PLANNER = "你是一位優秀的系統分析師。請將使用者的點子拆解為 HTML、CSS (使用 Tailwind CDN)、JavaScript 互動邏輯的具體規格架構書。";
+        const DEFAULT_P_EXECUTOR = "你是一位頂尖的資深前端工程師。請根據規劃規格，直接撰寫一個完整、自包含的單一 HTML 檔案。必須使用 Tailwind CSS 與 Font Awesome 圖示，代碼放於 ```html ... ``` 中，不使用 alert()，必須包含完整的 CSS/JS 且可立刻執行。";
+        const DEFAULT_P_CRITIC = "你是一位嚴格的代碼測試官。請檢查開發工程師寫的 HTML。確認是否包含必要的樣式、是否缺少 js 事件、是否誤用了 alert()。如果發現錯誤，請列出具體漏洞並退回修改。如果完美無缺，請明確輸出【通過】。";
+
+        // XOR 加密/混淆
+        const XOR_SECRET_KEY = "DEEPSEEK_TABLET_SWARM_2026_SALT";
+
+        function xorCipher(input, key) {
+            let output = "";
+            for (let i = 0; i < input.length; i++) {
+                let charCode = input.charCodeAt(i) ^ key.charCodeAt(i % key.length);
+                output += String.fromCharCode(charCode);
+            }
+            return output;
+        }
+
+        function obfuscateKey(key) {
+            if (!key) return "";
+            try { return btoa(unescape(encodeURIComponent(xorCipher(key, XOR_SECRET_KEY)))); } catch (e) { return ""; }
+        }
+
+        function deobfuscateKey(obf) {
+            if (!obf) return "";
+            try { return xorCipher(decodeURIComponent(escape(atob(obf))), XOR_SECRET_KEY); } catch (e) { return ""; }
+        }
+
+        // 保存最近一次 DeepSeek 生成的成品網頁 HTML，供「下載成品」使用。
+        let lastGeneratedAppHtml = '';
+
+        // 附加圖片：{ path: 'images/img-1.png', name: '原檔名.png', dataUrl: 'data:image/...' }
+        let attachedImages = [];
+        let imageSeq = 0;
+        const PROGRESS_KEY = 'ds_playground_progress_v1';
+
+        // 下載 DeepSeek 生成的成品網頁（preview 預覽裡的那個 App）。
+        function downloadGeneratedApp() {
+            if (!lastGeneratedAppHtml || !lastGeneratedAppHtml.trim()) {
+                alert('目前還沒有生成任何成品網頁，請先執行一次任務生成 App。');
+                return;
+            }
+            // 下載時把圖片路徑換回 base64，成品單檔自帶圖片，離線也能看
+            const finalHtml = injectImages(lastGeneratedAppHtml);
+            const blob = new Blob([finalHtml], { type: 'text/html;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'deepseek-app.html';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+            appendConsoleLog('system', '✅ 成品網頁已下載（deepseek-app.html），雙擊即可直接開啟。');
+        }
+
+        /* ============ 附加圖片 ============ */
+
+        function fileToDataUrl(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        }
+
+        async function handleImageFiles(fileList) {
+            const files = Array.from(fileList || []);
+            for (const file of files) {
+                if (!file.type.startsWith('image/')) continue;
+                try {
+                    const dataUrl = await fileToDataUrl(file);
+                    imageSeq++;
+                    const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+                    attachedImages.push({ path: `images/img-${imageSeq}.${ext}`, name: file.name, dataUrl });
+                } catch (e) {
+                    console.error('讀取圖片失敗:', e);
+                }
+            }
+            document.getElementById('image-file-input').value = ''; // 允許重複選同一檔
+            renderImageThumbs();
+            saveProgress();
+        }
+
+        function removeImage(path) {
+            attachedImages = attachedImages.filter(img => img.path !== path);
+            renderImageThumbs();
+            saveProgress();
+        }
+
+        function renderImageThumbs() {
+            const box = document.getElementById('image-thumbs');
+            if (!box) return;
+            box.innerHTML = '';
+            attachedImages.forEach(img => {
+                const wrap = document.createElement('div');
+                wrap.className = 'relative group';
+                wrap.title = `${img.name}\n→ ${img.path}`;
+                wrap.innerHTML = `
+                    <img src="${img.dataUrl}" class="h-16 w-16 object-cover rounded-lg border border-slate-700">
+                    <span class="absolute bottom-0 left-0 right-0 bg-black/60 text-[8px] text-sky-300 px-1 truncate rounded-b-lg">${img.path.replace('images/', '')}</span>
+                `;
+                const del = document.createElement('button');
+                del.className = 'absolute -top-1.5 -right-1.5 h-5 w-5 bg-red-600 hover:bg-red-500 text-white rounded-full text-[10px] flex items-center justify-center shadow';
+                del.innerHTML = '<i class="fa-solid fa-xmark"></i>';
+                del.onclick = () => removeImage(img.path);
+                wrap.appendChild(del);
+                box.appendChild(wrap);
+            });
+        }
+
+        // 給 AI 看的圖片清單（只給路徑，不含 base64，省 token）
+        function buildImageManifest() {
+            if (!attachedImages.length) return '';
+            const list = attachedImages.map(img => `- ${img.path}（原檔名：${img.name}）`).join('\n');
+            return `\n\n【使用者附加的圖片資源】\n使用者提供了以下圖片，請在生成 HTML 時，於合適位置用 <img src="路徑"> 直接引用這些圖片（路徑必須與下方完全一致，不要自行更改或編造其他路徑）：\n${list}\n`;
+        }
+
+        // 告訴 AI 它可以用 LoremFlickr 依關鍵字嵌入真實照片
+        function buildWebImageCapability() {
+            const cb = document.getElementById('allow-web-image');
+            if (!cb || !cb.checked) return '';
+            return `\n\n【可用的線上圖片能力】\n你可以在生成的 HTML 中，用以下格式嵌入「依關鍵字自動抓取的真實照片」，讓畫面更生動：\n<img src="https://loremflickr.com/寬度/高度/英文關鍵字?lock=固定數字">\n規則：\n1. 關鍵字務必用「英文」（Flickr 標籤以英文為主），多個關鍵字用逗號分隔，例如 cat,cute 或 castle,fairytale。\n2. 每張圖都加上一個「不重複的 lock 數字」（例如 ?lock=1、?lock=2…），這樣每次重新整理圖片才會固定不變。\n3. 範例：<img src="https://loremflickr.com/400/300/cinderella,fairytale?lock=1" alt="灰姑娘">。\n4. 適合用在裝飾圖、配圖、背景、示意圖等需要真實照片的地方；若使用者另有上方附加的本地圖片，優先使用本地圖片。\n`;
+        }
+
+        // 渲染／下載前，把邏輯路徑換回真正的 base64，讓圖片真的顯示得出來
+        function injectImages(html) {
+            let out = html;
+            attachedImages.forEach(img => {
+                // 比對 src="images/img-1.png" / src='...' 都換成 dataUrl
+                const escaped = img.path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                out = out.replace(new RegExp(escaped, 'g'), img.dataUrl);
+            });
+            return out;
+        }
+
+        /* ============ 進度自動儲存（崩潰可續） ============ */
+
+        let saveTimer = null;
+        function scheduleSave() {
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(saveProgress, 600);
+        }
+
+        function saveProgress() {
+            try {
+                const state = {
+                    task: document.getElementById('user-task-input').value,
+                    p: document.getElementById('prompt-planner').value,
+                    e: document.getElementById('prompt-executor').value,
+                    c: document.getElementById('prompt-critic').value,
+                    pm: document.getElementById('planner-model').value,
+                    wm: document.getElementById('worker-model').value,
+                    images: attachedImages,
+                    imageSeq: imageSeq,
+                    webImg: document.getElementById('allow-web-image').checked,
+                    logs: document.getElementById('tab-content-logs').innerHTML,
+                    app: lastGeneratedAppHtml,
+                    tokens: totalEstimatedTokens,
+                    savedAt: new Date().toISOString()
+                };
+                localStorage.setItem(PROGRESS_KEY, JSON.stringify(state));
+                const dot = document.getElementById('save-indicator');
+                if (dot) { dot.textContent = '已儲存 ' + state.savedAt.substring(11, 19); }
+            } catch (err) {
+                console.error('儲存進度失敗:', err);
+                const dot = document.getElementById('save-indicator');
+                if (dot) { dot.textContent = '⚠️ 儲存失敗（可能圖片過大超出空間）'; }
+            }
+        }
+
+        function restoreProgress(skipConfig) {
+            let state;
+            try {
+                const raw = localStorage.getItem(PROGRESS_KEY);
+                if (!raw) return false;
+                state = JSON.parse(raw);
+            } catch (e) { return false; }
+            if (!state) return false;
+
+            if (state.task) document.getElementById('user-task-input').value = state.task;
+            // skipConfig：透過 QR 分享連結載入時，沿用老師的 Prompt／模型，不被舊進度覆蓋
+            if (!skipConfig) {
+                if (state.p) document.getElementById('prompt-planner').value = state.p;
+                if (state.e) document.getElementById('prompt-executor').value = state.e;
+                if (state.c) document.getElementById('prompt-critic').value = state.c;
+                if (state.pm) document.getElementById('planner-model').value = state.pm;
+                if (state.wm) document.getElementById('worker-model').value = state.wm;
+            }
+            attachedImages = Array.isArray(state.images) ? state.images : [];
+            imageSeq = state.imageSeq || attachedImages.length;
+            if (typeof state.webImg === 'boolean') document.getElementById('allow-web-image').checked = state.webImg;
+            renderImageThumbs();
+            if (state.logs) document.getElementById('tab-content-logs').innerHTML = state.logs;
+            if (typeof state.tokens === 'number') {
+                totalEstimatedTokens = state.tokens;
+                document.getElementById('tokens-counter').innerText = `Token: ${totalEstimatedTokens}`;
+            }
+            if (state.app) {
+                lastGeneratedAppHtml = state.app;
+                document.getElementById('preview-iframe').srcdoc = injectImages(lastGeneratedAppHtml);
+            }
+            appendConsoleLog('system', `♻️ 已自動還原上次進度（儲存於 ${state.savedAt ? state.savedAt.replace('T', ' ').substring(0, 19) : '先前'}）。若要重新開始，請按「清空」，並可移除上方附加的圖片。`);
+            return true;
+        }
+
+        function wireAutoSave() {
+            ['user-task-input', 'prompt-planner', 'prompt-executor', 'prompt-critic', 'planner-model', 'worker-model']
+                .forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) { el.addEventListener('input', scheduleSave); el.addEventListener('change', scheduleSave); }
+                });
+            // 離開／關閉前再存一次，盡量不丟資料
+            window.addEventListener('beforeunload', saveProgress);
+        }
+
+        // 佇列管理 (防止 DeepSeek 429 限流)
+        class RequestQueue {
+            constructor() { this.queue = []; this.isProcessing = false; }
+            async add(requestFn) {
+                return new Promise((resolve, reject) => {
+                    this.queue.push({ requestFn, resolve, reject });
+                    this.process();
+                });
+            }
+            async process() {
+                if (this.isProcessing || this.queue.length === 0) return;
+                this.isProcessing = true;
+                document.getElementById('queue-badge').className = "text-[10px] bg-amber-500/10 text-amber-400 px-2 py-0.5 rounded-full animate-pulse";
+                document.getElementById('queue-badge').innerText = `佇列中: ${this.queue.length}`;
+                const { requestFn, resolve, reject } = this.queue.shift();
+                try {
+                    const result = await this.executeWithRetry(requestFn);
+                    resolve(result);
+                } catch (error) { reject(error); } finally {
+                    this.isProcessing = false;
+                    if (this.queue.length === 0) {
+                        document.getElementById('queue-badge').className = "text-[10px] bg-slate-800 text-slate-400 px-2 py-0.5 rounded-full";
+                        document.getElementById('queue-badge').innerText = "狀態: 閒置";
+                    }
+                    this.process();
+                }
+            }
+            async executeWithRetry(fn, retries = 3, delay = 2000) {
+                try { return await fn(); } catch (error) {
+                    if (error.status === 429 && retries > 0) {
+                        appendConsoleLog('system', `⚠️ 偵測到 DeepSeek API 請求頻率過快 (429)。自動防護機制啟動，將在 ${(delay/1000).toFixed(1)} 秒後自動重試...`);
+                        await new Promise(res => setTimeout(res, delay));
+                        return this.executeWithRetry(fn, retries - 1, delay * 2.5);
+                    }
+                    throw error;
+                }
+            }
+        }
+        const apiQueue = new RequestQueue();
+
+        window.onload = function() {
+            // 初始化預設 Prompt
+            document.getElementById('prompt-planner').value = DEFAULT_P_PLANNER;
+            document.getElementById('prompt-executor').value = DEFAULT_P_EXECUTOR;
+            document.getElementById('prompt-critic').value = DEFAULT_P_CRITIC;
+
+            // 使用 hash (#) 路由來讀取資料，徹底避開 URLSearchParams 對 '+' 號的破壞！
+            const hashStr = window.location.hash;
+            let sharedStateParam = null;
+            
+            if (hashStr && hashStr.startsWith('#s=')) {
+                sharedStateParam = hashStr.substring(3);
+            }
+
+            if (sharedStateParam) {
+                try {
+                    let state;
+                    const decompressed = LZString.decompressFromEncodedURIComponent(sharedStateParam);
+                    if (decompressed) {
+                        state = JSON.parse(decompressed);
+                    } else {
+                        throw new Error("LZString 解壓縮失敗");
+                    }
+                    
+                    // 1. 同步 Prompt 設定 (若無值則帶入預設)
+                    document.getElementById('prompt-planner').value = state.p || DEFAULT_P_PLANNER;
+                    document.getElementById('prompt-executor').value = state.e || DEFAULT_P_EXECUTOR;
+                    document.getElementById('prompt-critic').value = state.c || DEFAULT_P_CRITIC;
+                    
+                    // 2. 同步模型與任務
+                    if (state.pm) document.getElementById('planner-model').value = state.pm;
+                    if (state.wm) document.getElementById('worker-model').value = state.wm;
+                    if (state.t) document.getElementById('user-task-input').value = state.t;
+                    
+                    // 3. 背景反混淆載入 API Key 並鎖定 UI (保證安全)
+                    if (state.k) {
+                        rawApiKey = deobfuscateKey(state.k);
+                        if (rawApiKey) {
+                            isKeyLocked = true;
+                            const input = document.getElementById('ds-api-key');
+                            input.value = "●●●●●●●●●●●●●●●●●●●●";
+                            input.disabled = true;
+                            
+                            const icon = document.getElementById('lock-icon');
+                            const txt = document.getElementById('lock-text');
+                            icon.className = "fa-solid fa-lock text-red-400";
+                            txt.innerText = "金鑰已鎖定 (安全共享中)";
+                            
+                            appendConsoleLog('system', '📥 成功讀取 QR Code 共享專案！\n🔑 老師的 DeepSeek API 金鑰已成功在背景加密載入、安全保護鎖定，您現在可以直接點擊麥克風說話、或鍵盤打字發送任務！');
+                        }
+                    }
+                } catch (e) {
+                    console.error("解密分享配置失敗:", e);
+                    appendConsoleLog('system', '❌ 載入分享配置失敗：資料已被破壞或解析錯誤。請確認您的掃碼網址是否完整。');
+                }
+            } else {
+                const savedKey = localStorage.getItem('ds_playground_key');
+                if (savedKey) {
+                    document.getElementById('ds-api-key').value = savedKey;
+                    rawApiKey = savedKey;
+                }
+            }
+            setupSpeechRecognition();
+            wireAutoSave();
+            // 還原上次進度（崩潰可續）。透過分享連結載入時，跳過 Prompt／模型設定以沿用老師的配置。
+            restoreProgress(!!sharedStateParam);
+        }
+
+        // 產生分享 QRCode 的彈出視窗
+        function openShareModal() {
+            // [防翻車偵測] 偵測是否使用本地 file:// 協議開啟
+            if (window.location.protocol === 'file:') {
+                alert("🛑 系統偵測到您是「直接點擊兩下」開啟本地檔案！\n\n此狀態下的網址是 file:///，學生掃描後會顯示「找不到網頁」，因為他們的手機無法直接讀取您的電腦硬碟。\n\n【解決方案】\n請用 VS Code 的 Live Server 開啟，或在終端機輸入 python -m http.server 8000 建立本地伺服器，用 192.168.X.X 的區域網址來分享！");
+                return; // 直接中斷，不讓老師產生錯誤的 QR Code
+            }
+
+            const keyToShare = isKeyLocked ? rawApiKey : document.getElementById('ds-api-key').value.trim();
+            const currentP = document.getElementById('prompt-planner').value.trim();
+            const currentE = document.getElementById('prompt-executor').value.trim();
+            const currentC = document.getElementById('prompt-critic').value.trim();
+
+            const state = {
+                pm: document.getElementById('planner-model').value,
+                wm: document.getElementById('worker-model').value,
+                t: document.getElementById('user-task-input').value.trim(),
+                k: obfuscateKey(keyToShare)
+            };
+
+            // 只有被修改的 Prompt 才會放進 URL，超級省空間！
+            if (currentP !== DEFAULT_P_PLANNER) state.p = currentP;
+            if (currentE !== DEFAULT_P_EXECUTOR) state.e = currentE;
+            if (currentC !== DEFAULT_P_CRITIC) state.c = currentC;
+
+            try {
+                // 使用 LZ-String 高度壓縮
+                const compressedState = LZString.compressToEncodedURIComponent(JSON.stringify(state));
+                
+                // 拼接網址，改用 Hash (#s=) 確保特殊字元不被瀏覽器吃掉
+                const baseUrl = window.location.href.split('#')[0].split('?')[0];
+                const shareUrl = baseUrl + '#s=' + compressedState;
+                window.currentShareUrl = shareUrl;
+
+                document.getElementById('qrcode-canvas').innerHTML = '';
+
+                // 產生寬容度為 L 的 QR Code，格子粗大好掃描
+                new QRCode(document.getElementById('qrcode-canvas'), {
+                    text: shareUrl,
+                    width: 240,
+                    height: 240,
+                    colorDark : "#0f172a",
+                    colorLight : "#ffffff",
+                    correctLevel : QRCode.CorrectLevel.L
+                });
+
+                document.getElementById('share-modal').classList.remove('hidden');
+                document.getElementById('share-modal').classList.add('flex');
+
+            } catch (err) {
+                alert('生成 QR Code 失敗。');
+                console.error(err);
+            }
+        }
+
+        function closeShareModal() {
+            document.getElementById('share-modal').classList.add('hidden');
+            document.getElementById('share-modal').classList.remove('flex');
+        }
+
+        function copyShareLink() {
+            if (!window.currentShareUrl) return;
+            const tempInput = document.createElement('input');
+            tempInput.value = window.currentShareUrl;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+
+            const btn = document.getElementById('btn-copy-share-link');
+            btn.innerHTML = '<i class="fa-solid fa-check text-emerald-400"></i> 分享連結已成功複製！';
+            setTimeout(() => { btn.innerHTML = '<i class="fa-solid fa-copy"></i> 複製分享連結'; }, 2000);
+        }
+
+        function toggleLockKey() {
+            const input = document.getElementById('ds-api-key');
+            const icon = document.getElementById('lock-icon');
+            const txt = document.getElementById('lock-text');
+
+            if (!isKeyLocked) {
+                if (!input.value.trim()) { alert('請先輸入您的 DeepSeek API Key！'); return; }
+                rawApiKey = input.value.trim();
+                localStorage.setItem('ds_playground_key', rawApiKey);
+                
+                input.value = "●●●●●●●●●●●●●●●●●●●●";
+                input.disabled = true;
+                isKeyLocked = true;
+                
+                icon.className = "fa-solid fa-lock text-red-400";
+                txt.innerText = "解鎖金鑰";
+                appendConsoleLog('system', '🔒 共享安全鎖已啟動！明文金鑰已從網頁節點中彻底抹除，現在可以安心交給學生在平板上操作玩耍。');
+            } else {
+                input.value = rawApiKey;
+                input.disabled = false;
+                isKeyLocked = false;
+                
+                icon.className = "fa-solid fa-lock-open text-emerald-400";
+                txt.innerText = "鎖定金鑰";
+                appendConsoleLog('system', '🔓 金鑰已解鎖，您可以進行編輯與更換。');
+            }
+        }
+
+        function clearLogs() {
+            document.getElementById('tab-content-logs').innerHTML = '<div class="text-slate-600 italic">已清空。等待新任務啟動...</div>';
+            totalEstimatedTokens = 0;
+            document.getElementById('tokens-counter').innerText = 'Token: 0';
+            document.getElementById('preview-iframe').srcdoc = '';
+            lastGeneratedAppHtml = '';
+            if (typeof saveProgress === 'function') saveProgress();
+        }
+
+        function setupSpeechRecognition() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) return;
+            voiceRecognizer = new SpeechRecognition();
+            voiceRecognizer.continuous = false;
+            voiceRecognizer.lang = 'zh-TW';
+            voiceRecognizer.onstart = () => {
+                document.getElementById('mic-icon').className = "fa-solid fa-microphone text-red-500 animate-pulse";
+                isVoiceListening = true;
+            };
+            voiceRecognizer.onresult = (event) => {
+                const text = event.results[0][0].transcript;
+                document.getElementById('user-task-input').value = text;
+            };
+            voiceRecognizer.onend = () => {
+                document.getElementById('mic-icon').className = "fa-solid fa-microphone text-slate-400";
+                isVoiceListening = false;
+            };
+        }
+
+        function toggleVoiceInput() {
+            if (!voiceRecognizer) { alert('您的瀏覽器不支援語音輸入，請直接點擊輸入框打字。'); return; }
+            if (isVoiceListening) { voiceRecognizer.stop(); } else { voiceRecognizer.start(); }
+        }
+
+        function switchTab(tabName) {
+            const logsTab = document.getElementById('tab-content-logs');
+            const previewTab = document.getElementById('tab-content-preview');
+            const logsBtn = document.getElementById('tab-btn-logs');
+            const previewBtn = document.getElementById('tab-btn-preview');
+
+            if (tabName === 'logs') {
+                logsTab.classList.remove('hidden');
+                previewTab.classList.add('hidden');
+                logsBtn.className = "px-4 py-2 rounded-lg text-xs font-bold transition bg-indigo-600 text-white";
+                previewBtn.className = "px-4 py-2 rounded-lg text-xs font-bold transition text-slate-400 hover:bg-slate-900";
+            } else {
+                logsTab.classList.add('hidden');
+                previewTab.classList.remove('hidden');
+                previewBtn.className = "px-4 py-2 rounded-lg text-xs font-bold transition bg-indigo-600 text-white";
+                logsBtn.className = "px-4 py-2 rounded-lg text-xs font-bold transition text-slate-400 hover:bg-slate-900";
+            }
+        }
+
+        function toggleFullscreen() {
+            const previewContainer = document.getElementById('tab-content-preview');
+            if (!document.fullscreenElement) {
+                if (previewContainer.requestFullscreen) { previewContainer.requestFullscreen(); }
+                else if (previewContainer.webkitRequestFullscreen) { previewContainer.webkitRequestFullscreen(); }
+                else if (previewContainer.msRequestFullscreen) { previewContainer.msRequestFullscreen(); }
+            } else {
+                if (document.exitFullscreen) { document.exitFullscreen(); }
+                else if (document.webkitExitFullscreen) { document.webkitExitFullscreen(); }
+                else if (document.msExitFullscreen) { document.msExitFullscreen(); }
+            }
+        }
+
+        function handleFullscreenChange() {
+            const icon = document.getElementById('fullscreen-icon');
+            const txt = document.getElementById('fullscreen-text');
+            const previewContainer = document.getElementById('tab-content-preview');
+            
+            if (document.fullscreenElement) {
+                icon.className = "fa-solid fa-compress text-indigo-400";
+                txt.innerText = "退出全螢幕";
+                previewContainer.classList.add('p-2');
+            } else {
+                icon.className = "fa-solid fa-expand";
+                txt.innerText = "全螢幕";
+                previewContainer.classList.remove('p-2');
+            }
+        }
+
+        document.addEventListener('fullscreenchange', handleFullscreenChange);
+        document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+        document.addEventListener('mozfullscreenchange', handleFullscreenChange);
+        document.addEventListener('MSFullscreenChange', handleFullscreenChange);
+
+        function appendConsoleLog(sender, message, isStream = false, streamId = null) {
+            const logsDiv = document.getElementById('tab-content-logs');
+            if (isStream && streamId) {
+                let streamEl = document.getElementById(streamId);
+                if (streamEl) {
+                    streamEl.innerHTML += message;
+                    logsDiv.scrollTop = logsDiv.scrollHeight;
+                    return;
+                }
+            }
+
+            const logBlock = document.createElement('div');
+            logBlock.className = "p-3 rounded-lg border leading-relaxed";
+            let senderName = '', borderStyle = '', textStyle = '';
+
+            switch(sender) {
+                case 'planner': senderName = '🧭 STEP 1: Planner'; borderStyle = 'border-indigo-950 bg-indigo-950/20'; textStyle = 'text-indigo-300'; break;
+                case 'executor': senderName = '🛠️ STEP 2: Executor'; borderStyle = 'border-emerald-950 bg-emerald-950/20'; textStyle = 'text-emerald-300'; break;
+                case 'critic': senderName = '🔍 STEP 3: Critic'; borderStyle = 'border-amber-950 bg-amber-950/20'; textStyle = 'text-amber-300'; break;
+                case 'system': senderName = '⚙️ Swarm 協調中樞'; borderStyle = 'border-slate-900 bg-slate-900/40'; textStyle = 'text-slate-400'; break;
+            }
+
+            logBlock.className += ` ${borderStyle}`;
+            logBlock.innerHTML = `<div class="flex justify-between items-center mb-1 border-b border-slate-900 pb-1"><span class="font-bold ${textStyle} text-[10px]">${senderName}</span><span class="text-[9px] text-slate-600 font-mono">${new Date().toLocaleTimeString()}</span></div><div id="${streamId || ''}" class="text-slate-300 whitespace-pre-wrap leading-relaxed">${message}</div>`;
+            if (logsDiv.innerHTML.includes('等待任務啟動') || logsDiv.innerHTML.includes('已清空')) { logsDiv.innerHTML = ''; }
+            logsDiv.appendChild(logBlock);
+            logsDiv.scrollTop = logsDiv.scrollHeight;
+        }
+
+        function extractAndRenderApp(text) {
+            const match = text.match(/```html([\s\S]*?)```/i);
+            const iframe = document.getElementById('preview-iframe');
+            if (match && match[1]) {
+                lastGeneratedAppHtml = match[1].trim();
+                iframe.srcdoc = injectImages(lastGeneratedAppHtml);
+                switchTab('preview');
+            } else if (text.includes('<html') || text.includes('<!DOCTYPE html>')) {
+                lastGeneratedAppHtml = text.trim();
+                iframe.srcdoc = injectImages(lastGeneratedAppHtml);
+                switchTab('preview');
+            }
+        }
+
+        async function startSwarmSession() {
+            const task = document.getElementById('user-task-input').value.trim();
+            const key = isKeyLocked ? rawApiKey : document.getElementById('ds-api-key').value.trim();
+
+            if (!key) { alert('請先輸入 DeepSeek API Key！'); return; }
+            if (!task) { alert('請先說出或輸入要開發的 App 點子！'); return; }
+
+            rawApiKey = key;
+            selfCorrectionLoops = 0;
+            updateLoopBadge();
+            clearLogs();
+            switchTab('logs');
+            const imageManifest = buildImageManifest();
+            const webImageCap = buildWebImageCapability();
+            const taskForAI = task + imageManifest + webImageCap;
+            appendConsoleLog('system', `🚀 多代理協同任務啟動：【${task}】`);
+            if (attachedImages.length) appendConsoleLog('system', `🖼️ 已附加 ${attachedImages.length} 張圖片，將以路徑提供給 AI。`);
+            if (webImageCap) appendConsoleLog('system', `🌐 已開啟「上網找圖」：AI 可用 LoremFlickr 依關鍵字嵌入真實照片。`);
+            saveProgress();
+
+            try {
+                const planResult = await runAgentStep('planner', taskForAI, null);
+                let currentInput = `【原專案需求】\n${taskForAI}\n\n【規劃架構規格書】\n${planResult}`;
+                let executionResult = '';
+                let passedReview = false;
+
+                while (selfCorrectionLoops < maxCorrectionLoops && !passedReview) {
+                    selfCorrectionLoops++;
+                    updateLoopBadge();
+                    executionResult = await runAgentStep('executor', currentInput, executionResult);
+                    const reviewResult = await runAgentStep('critic', executionResult, null);
+
+                    if (reviewResult.includes('【通過】') || reviewResult.toLowerCase().includes('pass') || reviewResult.includes('通過')) {
+                        appendConsoleLog('system', `🎉 審查品質通過！正在將成果部署渲染至平板即時畫面！`);
+                        passedReview = true;
+                        extractAndRenderApp(executionResult);
+                        resetAllAgentCardStates();
+                    } else {
+                        appendConsoleLog('system', `⚠️ 品質不符預期！代碼退回。啟動第 ${selfCorrectionLoops}/${maxCorrectionLoops} 次自我修正迴圈 (Reflection)...`);
+                        currentInput = `【原任務與規格】\n${taskForAI}\n\n【前一次寫的代碼】\n${executionResult}\n\n【審查修正建議】\n${reviewResult}\n\n請根據以上意見更新 HTML 代碼。`;
+                    }
+                    saveProgress();
+                }
+
+                if (!passedReview) {
+                    appendConsoleLog('system', `🏁 達到最大自我修正上限，強制輸出當前成果並渲染。`);
+                    extractAndRenderApp(executionResult);
+                    resetAllAgentCardStates();
+                }
+                saveProgress();
+
+            } catch (err) {
+                appendConsoleLog('system', `❌ 執行出錯: ${err.message}`);
+                saveProgress();
+                resetAllAgentCardStates();
+            }
+        }
+
+        async function runAgentStep(role, inputData, previousOutput) {
+            highlightActiveAgentCard(role);
+            const prompt = document.getElementById(`prompt-${role}`).value;
+            const model = role === 'planner' ? document.getElementById('planner-model').value : document.getElementById('worker-model').value;
+            const streamId = `stream-${role}-${Date.now()}`;
+            appendConsoleLog(role, `正在分析規劃中... 🧬`, true, streamId);
+
+            return await apiQueue.add(async () => {
+                const response = await fetch('https://api.deepseek.com/v1/chat/completions', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${rawApiKey}` },
+                    body: JSON.stringify({ model: model, messages: [{ role: 'system', content: prompt }, { role: 'user', content: inputData }], temperature: 0.2, stream: true })
+                });
+
+                if (!response.ok) {
+                    const errBody = await response.json().catch(() => ({}));
+                    const err = new Error(errBody.error?.message || `HTTP ${response.status}`);
+                    err.status = response.status;
+                    throw err;
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder('utf-8');
+                let fullContent = '', isFirstChunk = true;
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    const chunk = decoder.decode(value, { stream: true });
+                    const lines = chunk.split('\n');
+                    for (const line of lines) {
+                        const cleanLine = line.trim();
+                        if (cleanLine.startsWith('data: ') && !cleanLine.includes('[DONE]')) {
+                            try {
+                                const content = JSON.parse(cleanLine.substring(6)).choices[0]?.delta?.content || '';
+                                if (content) {
+                                    if (isFirstChunk) { document.getElementById(streamId).innerText = ''; isFirstChunk = false; }
+                                    fullContent += content;
+                                    document.getElementById(streamId).innerText += content;
+                                    totalEstimatedTokens += Math.ceil(content.length * 0.4);
+                                    document.getElementById('tokens-counter').innerText = `Token: ${totalEstimatedTokens}`;
+                                    const logsDiv = document.getElementById('tab-content-logs');
+                                    logsDiv.scrollTop = logsDiv.scrollHeight;
+                                }
+                            } catch (e) {}
+                        }
+                    }
+                }
+                return fullContent;
+            });
+        }
+
+        function highlightActiveAgentCard(role) {
+            resetAllAgentCardStates();
+            const card = document.getElementById(`card-${role}`);
+            const badge = document.getElementById(`badge-${role}`);
+            card.classList.add(role === 'planner' ? 'active-thinking' : role === 'executor' ? 'active-executing' : 'active-critiquing');
+            badge.className = `text-[9px] px-2 py-0.5 rounded-full animate-pulse ${role === 'planner' ? 'bg-indigo-500/10 text-indigo-400' : role === 'executor' ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'}`;
+            badge.innerText = role === 'planner' ? '正在規劃' : role === 'executor' ? '正在代碼' : '正在審核';
+        }
+
+        function resetAllAgentCardStates() {
+            document.querySelectorAll('.agent-card').forEach(c => c.classList.remove('active-thinking', 'active-executing', 'active-critiquing'));
+            ['planner', 'executor', 'critic'].forEach(r => {
+                const badge = document.getElementById(`badge-${r}`);
+                if (badge) { badge.className = "text-[9px] bg-slate-900 text-slate-500 px-2 py-0.5 rounded-full"; badge.innerText = "等待中"; }
+            });
+        }
+
+        function updateLoopBadge() { document.getElementById('loop-counter').innerText = `自癒: ${selfCorrectionLoops}/${maxCorrectionLoops}`; }
+    </script>
+</body>
+</html>

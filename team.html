@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>什麼是「任務專家團」？</title>
+<style>
+  :root{
+    --bg:#0f172a; --card:#1e293b; --line:#334155; --muted:#94a3b8;
+    --indigo:#818cf8; --emerald:#34d399; --amber:#fbbf24; --sky:#38bdf8;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{
+    font-family:"PingFang TC","Microsoft JhengHei","Noto Sans TC",system-ui,sans-serif;
+    background:radial-gradient(1200px 600px at 50% -10%,#1e293b 0%,var(--bg) 55%);
+    color:#e2e8f0;line-height:1.7;padding:32px 16px 64px;-webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:880px;margin:0 auto}
+  header{text-align:center;margin-bottom:40px}
+  .kicker{display:inline-block;font-size:13px;letter-spacing:.2em;color:var(--sky);
+    border:1px solid var(--line);border-radius:999px;padding:6px 16px;margin-bottom:18px}
+  h1{font-size:clamp(28px,6vw,44px);font-weight:800;line-height:1.25;
+    background:linear-gradient(90deg,#818cf8,#34d399,#fbbf24);
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .lead{color:var(--muted);font-size:clamp(15px,2.6vw,18px);margin-top:16px;max-width:620px;margin-inline:auto}
+
+  .analogy{background:var(--card);border:1px solid var(--line);border-radius:18px;
+    padding:22px 24px;margin:36px 0;display:flex;gap:16px;align-items:flex-start}
+  .analogy .big{font-size:34px;line-height:1}
+  .analogy h3{font-size:17px;margin-bottom:6px;color:#fff}
+  .analogy p{color:var(--muted);font-size:15px}
+
+  .section-title{font-size:15px;color:var(--muted);letter-spacing:.15em;
+    text-align:center;margin:48px 0 22px;font-weight:600}
+
+  .cards{display:grid;gap:18px;grid-template-columns:1fr}
+  @media(min-width:760px){.cards{grid-template-columns:repeat(3,1fr)}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;
+    padding:24px 20px;position:relative;overflow:hidden;transition:transform .15s ease,border-color .15s}
+  .card:hover{transform:translateY(-4px)}
+  .card .step{position:absolute;top:14px;right:16px;font-size:42px;font-weight:800;
+    color:#ffffff10;line-height:1}
+  .card .emoji{font-size:40px;line-height:1;margin-bottom:14px}
+  .card .role{font-size:13px;color:var(--muted);letter-spacing:.05em}
+  .card h2{font-size:21px;margin:2px 0 12px;font-weight:800}
+  .card p{font-size:14.5px;color:#cbd5e1;margin-bottom:12px}
+  .card .like{font-size:13.5px;color:var(--muted);background:#0f172a;
+    border-radius:12px;padding:10px 12px;border:1px dashed var(--line)}
+  .card .like b{color:#fff;font-weight:700}
+  .c1{border-color:#4f46e555}.c1 .emoji,.c1 h2{color:var(--indigo)} .c1:hover{border-color:var(--indigo)}
+  .c2{border-color:#05966955}.c2 .emoji,.c2 h2{color:var(--emerald)} .c2:hover{border-color:var(--emerald)}
+  .c3{border-color:#d9770655}.c3 .emoji,.c3 h2{color:var(--amber)} .c3:hover{border-color:var(--amber)}
+
+  /* 流程 */
+  .flow{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:28px 22px;margin-top:22px}
+  .flow-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:10px}
+  .pill{display:flex;align-items:center;gap:8px;background:#0f172a;border:1px solid var(--line);
+    border-radius:999px;padding:9px 16px;font-size:14px;font-weight:600;white-space:nowrap}
+  .pill .dot{font-size:16px}
+  .arrow{color:var(--muted);font-size:18px}
+  .p-you .dot{color:var(--sky)} .p-plan .dot{color:var(--indigo)}
+  .p-exec .dot{color:var(--emerald)} .p-crit .dot{color:var(--amber)} .p-done{border-color:var(--emerald);color:var(--emerald)}
+  .loopnote{text-align:center;margin-top:18px;color:var(--muted);font-size:13.5px}
+  .loopnote b{color:var(--amber)}
+
+  .why{margin-top:40px;background:linear-gradient(135deg,#1e293b,#0f172a);
+    border:1px solid var(--line);border-radius:18px;padding:26px 24px}
+  .why h3{font-size:18px;color:#fff;margin-bottom:10px}
+  .why ul{list-style:none;display:grid;gap:10px}
+  .why li{padding-left:28px;position:relative;color:#cbd5e1;font-size:14.5px}
+  .why li::before{content:"✓";position:absolute;left:0;color:var(--emerald);font-weight:800}
+
+  footer{text-align:center;color:#64748b;font-size:12.5px;margin-top:44px}
+  .tldr{background:#0f172a;border-left:3px solid var(--sky);padding:14px 18px;border-radius:10px;
+    margin-top:10px;color:#cbd5e1;font-size:15px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <span class="kicker">AI 多代理協作 · 白話解說</span>
+    <h1>什麼是「任務專家團」？</h1>
+    <p class="lead">它不是一個 AI，而是<strong style="color:#fff">三個分工合作的 AI 角色</strong>，像一個小型專業團隊，<br>接力把你的一句話，變成一個能用的成品。</p>
+  </header>
+
+  <div class="analogy">
+    <div class="big">🏠</div>
+    <div>
+      <h3>先用一個比喻記住它</h3>
+      <p>想像你要蓋一棟房子：你只說「我想要一間溫馨的小屋」，接著有 <b style="color:var(--indigo)">建築師</b> 畫藍圖、<b style="color:var(--emerald)">工人</b> 照藍圖蓋、<b style="color:var(--amber)">驗屋師</b> 檢查有沒有問題。任務專家團，就是把這三種人變成三個 AI。</p>
+    </div>
+  </div>
+
+  <div class="section-title">— 團隊裡的三位專家 —</div>
+
+  <div class="cards">
+    <div class="card c1">
+      <span class="step">1</span>
+      <div class="emoji">🧭</div>
+      <div class="role">規劃師</div>
+      <h2>Planner</h2>
+      <p>聽懂你的需求，把模糊的點子<strong>拆解成清楚的計畫</strong>：要做哪些功能、長什麼樣子、分幾個步驟。</p>
+      <div class="like">就像 <b>建築師</b>：動工前先畫好設計藍圖。</div>
+    </div>
+
+    <div class="card c2">
+      <span class="step">2</span>
+      <div class="emoji">⚙️</div>
+      <div class="role">執行工程師</div>
+      <h2>Executor</h2>
+      <p>拿著規劃師的藍圖，<strong>實際動手把程式碼寫出來</strong>，做成一個真的能打開、能操作的網頁。</p>
+      <div class="like">就像 <b>施工的工人</b>：照著藍圖一磚一瓦蓋起來。</div>
+    </div>
+
+    <div class="card c3">
+      <span class="step">3</span>
+      <div class="emoji">🔍</div>
+      <div class="role">品質監督官</div>
+      <h2>Critic</h2>
+      <p>檢查工程師的成品：<strong>有沒有錯、有沒有漏</strong>。不合格就退回去重做，合格才放行。</p>
+      <div class="like">就像 <b>驗屋師</b>：把關品質，不過關不能交屋。</div>
+    </div>
+  </div>
+
+  <div class="section-title">— 他們是怎麼接力合作的 —</div>
+
+  <div class="flow">
+    <div class="flow-row">
+      <span class="pill p-you"><span class="dot">🙋</span>你說需求</span>
+      <span class="arrow">→</span>
+      <span class="pill p-plan"><span class="dot">🧭</span>規劃師 出計畫</span>
+      <span class="arrow">→</span>
+      <span class="pill p-exec"><span class="dot">⚙️</span>工程師 寫程式</span>
+      <span class="arrow">→</span>
+      <span class="pill p-crit"><span class="dot">🔍</span>監督官 檢查</span>
+      <span class="arrow">→</span>
+      <span class="pill p-done"><span class="dot">🎉</span>完成！</span>
+    </div>
+    <p class="loopnote">關鍵在這裡：監督官若覺得<b>不夠好，會把成品退回給工程師重做</b>，一改再改，直到通過為止。<br>這個「自己挑錯、自己修正」的循環，就是它比單一 AI 更可靠的原因。</p>
+  </div>
+
+  <div class="why">
+    <h3>為什麼要拆成三個，而不是一個 AI 全包？</h3>
+    <ul>
+      <li>分工讓每個角色<strong>只專心做一件事</strong>，做得更好。</li>
+      <li>有專人<strong>負責檢查與退件</strong>，成品比較不會出錯。</li>
+      <li>過程一步步攤開來，你能<strong>看懂 AI 是怎麼思考的</strong>，而不是只看到結果。</li>
+    </ul>
+  </div>
+
+  <div class="section-title" style="margin-bottom:8px">— 一句話總結 —</div>
+  <div class="tldr">🧩 <strong>任務專家團 = 規劃師 + 工程師 + 監督官</strong>三個 AI 接力合作、互相把關，把你的一句話自動變成可用的成品。</div>
+
+  <footer>任務專家團（Multi-Agent Swarm）· 白話版說明頁</footer>
+</div>
+</body>
+</html>
